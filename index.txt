@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veli Toplantısı Sınıf Durumu</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; background: #f4f5f7; color: #1c1e21; }
+  main { max-width: 640px; margin: auto; }
+  h1 { font-size: 1.25rem; text-align: center; margin: 4px 0; }
+  p { text-align: center; margin: 6px 0; }
+  h2 { font-size: 1rem; margin: 18px 0 8px; }
+  .sira { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; }
+  .sinif { border: 0; border-radius: 12px; padding: 18px 4px; color: #fff; background: #9aa0a6; font: inherit; cursor: pointer; }
+  .sinif b { display: block; font-size: 1.5rem; }
+  .sinif.bos { background: #1b8a3a; }
+  .sinif.dolu { background: #d32f2f; }
+  .sinif:disabled { cursor: default; opacity: 1; color: #fff; }
+  #sifirla { display: block; margin: 28px auto 8px; padding: 10px 16px; border: 1px solid #bbb; border-radius: 8px; background: #fff; color: #1c1e21; font: inherit; }
+  #uyari { color: #a15c00; font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Çerkezköy İmam Hatip Ortaokulu</h1>
+  <p>Veli Toplantısı · Sınıf Durumu</p>
+  <p id="ozet"></p>
+  <p id="uyari">Bağlanıyor...</p>
+  <div id="liste"></div>
+  <button id="sifirla">Tümünü boş yap</button>
+</main>
+
+<script type="module">
+// 1) Firebase konsolundaki kendi bilgilerini buraya yapıştır
+const firebaseConfig = {
+  apiKey: "AIzaSyA0p5s7D5V68iRmT6xIsNalGxDDf7Y5dZk", 
+  authDomain: "cihotoplanti.firebaseapp.com", 
+  projectId: "cihotoplanti",
+  appId: "1:81267098693:web:c2db64d62a2f7d716d4f2c"
+};
+
+const SINIFLAR = { 5: "ABCD", 6: "ABCDE", 7: "ABCD", 8: "ABCD" };
+const sadeceIzle = location.hash === "#izle";   // veliler için: tıklanamaz
+const durum = {};                               // { "5A": true } => dolu
+const kutular = {};
+const uyari = document.getElementById("uyari");
+let hazir = false;
+let kaydet = (id, dolu) => { durum[id] = dolu; ciz(); };
+
+for (const [seviye, subeler] of Object.entries(SINIFLAR)) {
+  const baslik = document.createElement("h2");
+  baslik.textContent = seviye + ". Sınıflar";
+  const sira = document.createElement("div");
+  sira.className = "sira";
+  for (const sube of subeler) {
+    const id = seviye + sube;
+    const k = document.createElement("button");
+    k.onclick = () => kaydet(id, !durum[id]);
+    kutular[id] = k;
+    sira.append(k);
+  }
+  document.getElementById("liste").append(baslik, sira);
+}
+
+function ciz() {
+  let doluSayisi = 0;
+  for (const [id, k] of Object.entries(kutular)) {
+    const dolu = !!durum[id];
+    if (dolu) doluSayisi++;
+    k.className = "sinif " + (hazir ? (dolu ? "dolu" : "bos") : "");
+    k.disabled = !hazir || sadeceIzle;
+    k.innerHTML = `<b>${id.slice(0, -1)}-${id.slice(-1)}</b>${hazir ? (dolu ? "DOLU" : "BOŞ") : "..."}`;
+  }
+  const toplam = Object.keys(kutular).length;
+  document.getElementById("ozet").textContent =
+    hazir ? `Boş: ${toplam - doluSayisi} · Dolu: ${doluSayisi}` : "";
+}
+
+const sifirla = document.getElementById("sifirla");
+sifirla.hidden = sadeceIzle;
+let hepsiniBosalt = () => { for (const id in kutular) durum[id] = false; ciz(); };
+sifirla.onclick = () => { if (confirm("Tüm sınıflar BOŞ yapılsın mı?")) hepsiniBosalt(); };
+ciz();
+
+if (firebaseConfig.apiKey === "BURAYA") {
+  hazir = true;
+  uyari.textContent = "Deneme modu: Firebase bağlı değil, diğer telefonlar göremez.";
+  ciz();
+} else {
+  try {
+    const V = "https://www.gstatic.com/firebasejs/10.12.2/";
+    const { initializeApp } = await import(V + "firebase-app.js");
+    const { getFirestore, doc, setDoc, onSnapshot } = await import(V + "firebase-firestore.js");
+    const ref = doc(getFirestore(initializeApp(firebaseConfig)), "veliToplantisi", "siniflar");
+    const hata = e => { uyari.textContent = "Hata: " + (e.code || e.message); };
+
+    kaydet = (id, dolu) => setDoc(ref, { [id]: dolu }, { merge: true }).catch(hata);
+    hepsiniBosalt = () =>
+      setDoc(ref, Object.fromEntries(Object.keys(kutular).map(id => [id, false]))).catch(hata);
+
+    onSnapshot(ref, { includeMetadataChanges: true }, snap => {
+      // Sunucudan ilk veri gelmeden renk gösterme
+      if (!hazir && snap.metadata.fromCache) return;
+      hazir = true;
+      for (const id in kutular) durum[id] = !!snap.data()?.[id];
+      uyari.textContent = snap.metadata.fromCache ? "Bağlantı yok, bilgiler eski olabilir." : "";
+      ciz();
+    }, hata);
+  } catch (e) {
+    uyari.textContent = "Bağlanılamadı, interneti kontrol et.";
+  }
+}
+</script>
+</body>
+</html>
